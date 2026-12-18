@@ -9,11 +9,11 @@ With **Copy to Clipboard**, a clipboard paste method, and auto-submit off, the m
 1. Remember the frontmost application when recording begins.
 2. Wait for transcription and optional rewriting. Drop a canceled or superseded take before clipboard delivery.
 3. Publish the resulting text once, keeping a newer clipboard copy if it replaced the observed contents during the delivery wait.
-4. Only request a paste if the original application is still frontmost, macOS permits event posting, and the just-published clipboard content is still current. There is no retry and no synthetic Enter in this path.
+4. Only request a paste if the original application is still frontmost, macOS permits control of that destination app, and the just-published clipboard content is still current. There is no retry and no synthetic Enter in this path.
 
 A dispatched paste is **not** proof of insertion; some apps reject simulated events. Switching windows, tabs, fields, or tmux panes in the same application may still change where text lands. If the permission or focus check fails, use manual paste; if a newer copy replaced the result, use History. The optional **Don't modify clipboard**, alternate output methods, and auto-submit modes use a separate compatibility path and don't have all of these guarantees.
 
-Give only Monteblanc the microphone and input permissions required for the intended workflow. Leave operating-system protections enabled. A rebuilt, ad-hoc-signed app may need a fresh grant for its own app identity.
+On macOS 27.3 and later, use Privacy & Security → System & App Protection Override to grant Monteblanc access only to the apps where it should paste. Older versions use Accessibility for event posting. A grant to one destination does not grant access to another. Give only Monteblanc the microphone and input permissions required for the intended workflow. Leave operating-system protections enabled. A rebuilt, ad-hoc-signed app may need a fresh grant for its own app identity.
 
 ## Manual QA
 

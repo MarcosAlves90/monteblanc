@@ -1456,12 +1456,35 @@ pub fn update_checks_effectively_enabled(settings: &AppSettings) -> bool {
     settings.update_checks_enabled && !update_checks_forced_disabled()
 }
 
+pub(crate) fn persist_imported_settings(app: &AppHandle, settings: &AppSettings) -> bool {
+    let Ok(store) = app.store(crate::portable::store_path(SETTINGS_STORE_PATH)) else {
+        return false;
+    };
+    let previous = store.get("settings");
+    store.set("settings", serde_json::to_value(settings).unwrap());
+    if store.save().is_err() {
+        if let Some(previous) = previous {
+            store.set("settings", previous);
+        } else {
+            store.delete("settings");
+        }
+        warn!("Could not save settings imported from config.json");
+        return false;
+    }
+    true
+}
+
 pub fn write_settings(app: &AppHandle, settings: AppSettings) {
     let store = app
         .store(crate::portable::store_path(SETTINGS_STORE_PATH))
         .expect("Failed to initialize store");
-
+    let before = store
+        .get("settings")
+        .and_then(|value| serde_json::from_value::<AppSettings>(value).ok());
     store.set("settings", serde_json::to_value(&settings).unwrap());
+    if let Some(before) = before {
+        crate::editable_config::mirror(app, &before, &settings);
+    }
 }
 
 pub fn get_bindings(app: &AppHandle) -> HashMap<String, ShortcutBinding> {

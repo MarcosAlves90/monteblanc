@@ -168,6 +168,13 @@ fn build_system_prompt(prompt_template: &str) -> String {
     prompt_template.replace("${output}", "").trim().to_string()
 }
 
+/// A template ending in one transcript placeholder can put the instructions
+/// and transcript in different chat roles without changing their meaning.
+fn split_transcript_prompt(template: &str) -> Option<&str> {
+    let instructions = template.trim_end().strip_suffix("${output}")?.trim();
+    (!instructions.is_empty() && !instructions.contains("${output}")).then_some(instructions)
+}
+
 /// Returns `true` when a transcription has no meaningful content to
 /// post-process (empty or whitespace-only). Used to skip the post-processing
 /// LLM call when nothing was actually transcribed, which would otherwise make
@@ -415,19 +422,40 @@ async fn post_process_transcription(
         }
     }
 
-    // Legacy mode: Replace ${output} variable in the prompt with the actual text
-    let processed_prompt = prompt.replace("${output}", transcription);
-    debug!("Processed prompt length: {} chars", processed_prompt.len());
+    let result = if provider.api_format == crate::settings::PostProcessApiFormat::OpenAi {
+        if let Some(instructions) = split_transcript_prompt(&prompt) {
+            crate::llm_client::send_chat_completion_with_schema(
+                &provider,
+                api_key,
+                &model,
+                transcription.to_string(),
+                Some(instructions.to_string()),
+                None,
+                disable_reasoning,
+            )
+            .await
+        } else {
+            crate::llm_client::send_chat_completion(
+                &provider,
+                api_key,
+                &model,
+                prompt.replace("${output}", transcription),
+                disable_reasoning,
+            )
+            .await
+        }
+    } else {
+        crate::llm_client::send_chat_completion(
+            &provider,
+            api_key,
+            &model,
+            prompt.replace("${output}", transcription),
+            disable_reasoning,
+        )
+        .await
+    };
 
-    match crate::llm_client::send_chat_completion(
-        &provider,
-        api_key,
-        &model,
-        processed_prompt,
-        disable_reasoning,
-    )
-    .await
-    {
+    match result {
         Ok(Some(content)) => {
             let content = strip_invisible_chars(strip_think_block(&content));
             debug!(
@@ -1222,6 +1250,23 @@ mod tests {
 
     fn run_post_process(settings: &AppSettings, transcription: &str) -> PostProcessOutcome {
         tauri::async_runtime::block_on(post_process_transcription(settings, transcription))
+    }
+
+    #[test]
+    fn only_single_trailing_placeholder_splits_the_chat_roles() {
+        use super::split_transcript_prompt;
+        assert_eq!(
+            split_transcript_prompt("Rewrite as a prompt:\n${output}  "),
+            Some("Rewrite as a prompt:")
+        );
+        for template in [
+            "${output}",
+            "Text: ${output}. Rewrite it.",
+            "${output} and ${output}",
+            "No marker",
+        ] {
+            assert_eq!(split_transcript_prompt(template), None);
+        }
     }
 
     #[test]

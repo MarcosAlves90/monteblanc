@@ -11,6 +11,7 @@ mod clipboard;
 mod commands;
 #[cfg(any(target_os = "macos", test))]
 mod delivery_policy;
+mod editable_config;
 pub mod engine_supervisor;
 mod helpers;
 mod input;
@@ -839,13 +840,19 @@ pub fn run(cli_args: CliArgs) {
             notices::NoticesChanged,
         ]);
 
-    #[cfg(debug_assertions)] // <- Only export on non-release builds
-    specta_builder
-        .export(
-            Typescript::default().bigint(BigIntExportBehavior::Number),
-            "../src/bindings.ts",
-        )
-        .expect("Failed to export typescript bindings");
+    // Installed debug bundles start outside the checkout, often with a
+    // read-only working directory. Binding generation is a developer opt-in.
+    #[cfg(debug_assertions)]
+    if std::env::var_os("MONTEBLANC_EXPORT_BINDINGS").as_deref() == Some(std::ffi::OsStr::new("1"))
+    {
+        let bindings = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/bindings.ts");
+        specta_builder
+            .export(
+                Typescript::default().bigint(BigIntExportBehavior::Number),
+                bindings,
+            )
+            .expect("Failed to export TypeScript bindings");
+    }
 
     let invoke_handler = specta_builder.invoke_handler();
 
@@ -942,7 +949,6 @@ pub fn run(cli_args: CliArgs) {
     let mut app = builder
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_process::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_os::init())
         .plugin(system_languages::init())
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -1080,7 +1086,7 @@ pub fn run(cli_args: CliArgs) {
                 });
             }
 
-            let mut settings = get_settings(app.handle());
+            let mut settings = editable_config::initialize(app.handle(), get_settings(app.handle()));
 
             // Apply the persisted appearance theme to the native title bar before
             // the window is shown, so it matches the in-app palette without a flash

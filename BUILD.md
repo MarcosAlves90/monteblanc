@@ -26,6 +26,8 @@ bun install --frozen-lockfile
 bun run tauri dev
 ```
 
+When changing Rust commands or events, regenerate the checked-in TypeScript bindings with `MONTEBLANC_EXPORT_BINDINGS=1 bun run tauri dev`. A normal launch never writes bindings to the source checkout.
+
 If a native dependency rejects CMake's policy version on macOS, run the same task with `CMAKE_POLICY_VERSION_MINIMUM=3.5` in that shell.
 
 For a local macOS app bundle:
@@ -59,3 +61,35 @@ bun run test:playwright
 ```
 
 Some Rust audio/worker tests are intentionally ignored by the regular suite. They need a compatible, local model file and a synthetic 16 kHz mono WAV, and tests of streaming behaviors need a streaming-capable speech model. See the fixture requirements in [the worker tests](src-tauri/src/engine_supervisor/supervisor.rs). Do not swap in real private recordings. Run the [native QA checks](MONTEBLANC.md#manual-qa) separately; browser smoke tests don't exercise OS permission prompts or automatic paste in another app.
+
+## Edit settings outside the app
+
+Monteblanc creates a private, versioned `config.json` alongside its app data.
+On macOS it lives at
+`~/Library/Application Support/io.monteblanc.desktop/config.json`.
+Close Monteblanc, edit the file, then reopen it. The outer object must contain
+`"schema_version": 1` and a `"settings"` object. You can edit the generated file
+in place or supply only the keys to change. Reopening imports the changes into
+the app and writes an updated snapshot. UI changes are mirrored when the file
+has not been independently edited. Do not edit it while the app is running.
+
+For example, this selects Brazilian Portuguese and turns audio feedback off:
+
+```json
+{
+  "schema_version": 1,
+  "settings": {
+    "app_language": "pt-BR",
+    "audio_feedback": false
+  }
+}
+```
+
+The generated file lists the supported settings, including dictation language,
+model, shortcut chords, appearance and post-processing prompts. API keys,
+endpoint addresses, provider selection, automatic submission, external scripts,
+and operating-system permissions are not editable through this file. A gateway's
+underlying inference model is configured in that gateway, not by changing the
+Monteblanc model alias. A malformed or unsupported file is left in place and
+the app keeps its last saved settings; look for `Ignoring config.json` in the
+app log and fix the file before reopening. Keep prompts free of credentials.

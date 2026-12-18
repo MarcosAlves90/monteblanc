@@ -11,7 +11,7 @@ Monteblanc is a desktop dictation app built with Rust, Tauri, and React. It turn
 
 ## Status
 
-This repository publishes source code. No installer has been released. The Apple Silicon build and automated tests were verified; microphone capture and automatic insertion into a live terminal still need interactive verification. Other platforms are not yet validated by Monteblanc.
+The [Releases page](https://github.com/MarcosAlves90/monteblanc/releases) contains the Apple Silicon preview and its SHA-256 checksum. The macOS preview is ad-hoc signed, not Apple-notarized. Automatic insertion into a live terminal remains unverified, and no installer is provided for other platforms.
 
 ## Getting started on macOS
 

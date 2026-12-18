@@ -3,7 +3,7 @@
 use crate::delivery_policy::{plan, Delivery};
 use crate::settings::PasteMethod;
 use objc2_app_kit::{NSPasteboard, NSPasteboardTypeString, NSWorkspace};
-use objc2_foundation::NSString;
+use objc2_foundation::{NSDictionary, NSString};
 use std::ffi::c_void;
 use std::sync::mpsc;
 use tauri::AppHandle;
@@ -16,6 +16,11 @@ extern "C" {
     fn CGEventPostToPid(pid: i32, event: *mut c_void);
 }
 
+#[link(name = "ApplicationServices", kind = "framework")]
+extern "C" {
+    fn AXIsProcessTrustedWithOptions(options: *const c_void) -> u8;
+}
+
 #[link(name = "CoreFoundation", kind = "framework")]
 extern "C" {
     fn CFRelease(value: *const c_void);
@@ -26,6 +31,41 @@ pub(crate) fn frontmost_pid() -> Option<i32> {
         .frontmostApplication()
         .map(|app| app.processIdentifier())
         .filter(|&pid| pid > 0)
+}
+
+/// macOS 27.3 supports grants for individual destination apps. Its scoped
+/// trust query is more precise than the legacy, process-wide PostEvent check.
+fn may_post_to(pid: i32) -> bool {
+    // Optional public SDK constant, looked up at runtime for older macOS builds.
+    let key_symbol = unsafe {
+        libc::dlsym(
+            libc::RTLD_DEFAULT,
+            c"kAXTrustedCheckOptionTargetBundleIdentifier".as_ptr(),
+        )
+    };
+    if key_symbol.is_null() {
+        return unsafe { CGPreflightPostEventAccess() };
+    }
+    let Some(front) = NSWorkspace::sharedWorkspace().frontmostApplication() else {
+        return false;
+    };
+    if front.processIdentifier() != pid {
+        return false;
+    }
+    let Some(bundle) = front.bundleIdentifier() else {
+        return false;
+    };
+    // SAFETY: The public symbol is a process-lifetime CFStringRef constant;
+    // NSString and NSDictionary are toll-free bridged to their CF counterparts.
+    let Some(key) = (unsafe { (*key_symbol.cast::<*const NSString>()).as_ref() }) else {
+        return false;
+    };
+    let options = NSDictionary::from_slices(&[key], &[&*bundle]);
+    // No prompt, no broad grant, and no AX requests to the destination.
+    unsafe {
+        AXIsProcessTrustedWithOptions((&*options as *const NSDictionary<NSString, NSString>).cast())
+            != 0
+    }
 }
 
 fn on_main<T: Send + 'static>(
@@ -104,11 +144,20 @@ pub(crate) fn deliver(
             return Err("Could not copy the completed dictation".into());
         }
         let clipboard_current = board.changeCount() == expected_generation;
-        let may_post = unsafe { CGPreflightPostEventAccess() };
+        let front = frontmost_pid();
+        let may_post = target.is_some_and(|pid| Some(pid) == front && may_post_to(pid));
+        if !may_post {
+            let reason = match (target, front) {
+                (None, _) => "no original destination",
+                (Some(origin), Some(active)) if origin == active => "destination not authorized",
+                _ => "destination changed",
+            };
+            log::info!("Automatic paste skipped: {reason}");
+        }
         match plan(
             is_current(),
             target,
-            frontmost_pid(),
+            front,
             may_post,
             clipboard_current,
             &text,
