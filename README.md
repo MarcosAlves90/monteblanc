@@ -1,39 +1,53 @@
 # Monteblanc
 
-<img src="assets/monteblanc.svg" alt="Snow-covered mountain icon" width="112">
+<img src="assets/monteblanc.svg" width="112" height="112" alt="Monteblanc snow-covered mountain icon">
 
-Monteblanc is a desktop dictation app built with Rust, Tauri, and React. It turns speech into text on your computer, then optionally rewrites the transcript with a configured model. Use it to dictate a message, write a note, or prepare a Claude Code prompt without sending it automatically.
+Monteblanc turns speech into text on your Mac. Dictate locally, optionally rewrite the transcript with a model you configure, and review the result before sending it.
 
 ![Illustrated Monteblanc demo: dictation becomes a short Claude Code draft, preserving “do not modify any files” without sending it.](assets/monteblanc-demo.gif)
 
-- **Dictation:** choose a local speech model, assign global shortcuts, and transcribe in other apps.
-- **Post-processing:** choose a provider and a prompt to clean up or restructure the finished transcript.
-- **History and files:** find previous takes, copy their text, and transcribe supported audio or video files.
-- **Clipboard:** on macOS, the default mode keeps the text available even if the destination does not accept an automatic paste.
+- **Dictate locally:** choose a speech model, assign global shortcuts, or transcribe a supported audio or video file.
+- **Rewrite on demand:** choose a provider and a prompt to clean up a transcript or turn it into instructions.
+- **Recover your text:** copy it from History or use the clipboard if the destination does not accept an automatic paste.
 
-## Status
+## Install
 
-The [Releases page](https://github.com/MarcosAlves90/monteblanc/releases) contains the Apple Silicon preview and its SHA-256 checksum. The macOS preview is ad-hoc signed, not Apple-notarized. Automatic insertion into a live terminal remains unverified, and no installer is provided for other platforms.
+Download the [Apple Silicon preview and SHA-256 checksum](https://github.com/MarcosAlves90/monteblanc/releases), or [build from source](BUILD.md). Open `Monteblanc.app`, allow microphone access, then download or select a local speech model.
 
-## Getting started on macOS
+The preview is ad hoc signed, not Apple-notarized. There is no installer for other platforms.
 
-1. Build the app using the [build guide](BUILD.md), then open `Monteblanc.app`.
-2. Allow microphone access; give Monteblanc the input permissions macOS requests for the features you use.
-3. Download or select a local speech model. Open a blank editable field for your first test.
-4. **Option + Shift + F8** starts dictation. **Option + Shift + F9** starts dictation with post-processing once enabled. Use **Escape** to cancel, or change the shortcuts in Settings.
+## Use
 
-Leave the intended field focused while processing finishes, including the same window, tab, or terminal pane. The app can check that the frontmost **application** is the original one, not which field is active inside it. If text doesn't appear, paste it with **⌘V** or copy it from History. The default workflow does not press Enter. Read the [macOS delivery and test notes](MONTEBLANC.md) before relying on automatic insertion in a terminal.
+| Action | Control |
+| --- | --- |
+| Start dictation | **Option + Shift + F8** |
+| Start dictation with rewriting | **Option + Shift + F9**, once post-processing is enabled |
+| Cancel | **Escape** |
+| Change shortcuts or models | Open Settings |
+| Recover text that was not pasted | Press **Command + V** if it is still on the clipboard, or copy it from History |
 
-Monteblanc has its own macOS app identity, permissions, settings, and history. It does not import data from an older app. If you run two dictation apps, give them different global shortcuts; macOS may reserve media keys unless you use the corresponding function-key mode.
+Leave the intended field focused while processing, including the same window, tab, or terminal pane. Monteblanc can check which **application** is active, not which field inside it. The default workflow does not press Enter. Automatic insertion into a live terminal remains unverified; see the [macOS delivery and test notes](MONTEBLANC.md).
 
 ## Privacy
 
-Speech recognition runs with a local model. Downloading a model uses the network. Optional post-processing sends **text** to the provider you configure; a local API may in turn use a remote model. Dictation history and any retained recordings are stored on the computer. In copy mode, the finished transcript is also available to other apps through the system clipboard, including any clipboard manager you have installed.
+- **Speech recognition is local.** Downloading a model uses the network.
+- **Rewriting is optional.** It sends **text**, not audio, to your configured provider. A local gateway may still call a remote model.
+- **History and recordings stay on the Mac.** In copy mode, other apps, including clipboard managers, can read the resulting text from the system clipboard. Monteblanc does not import another app’s settings or history.
 
-## Development and credits
+## Troubleshooting
 
-- [Build and test from source](BUILD.md)
+- **Nothing happens when you press a shortcut:** check for a conflict with another dictation app or macOS media keys.
+- **The transcript did not paste:** use **Command + V** or History. On macOS 27.3 and later, grant access only to the intended destination in **Privacy & Security → System & App Protection Override**; see the [delivery notes](MONTEBLANC.md).
+- **An external settings edit did not apply:** close and reopen the app; check the [versioned configuration format](BUILD.md#edit-settings-outside-the-app).
+
+## Development
+
+- [Build, test, and edit settings from a file](BUILD.md)
 - [Keyboard, clipboard, and verification notes](MONTEBLANC.md)
 - [Contributing](CONTRIBUTING.md) and [translations](CONTRIBUTING_TRANSLATIONS.md)
 
-**Original project:** Monteblanc is based on [Handy v0.10.3](https://github.com/cjpais/Handy/releases/tag/v0.10.3), created by CJ Pais and contributors (upstream commit `bd77b22ee33231114da09aff91b37810b9d0e955`). The original [MIT license](LICENSE) and copyright notice are retained. Monteblanc builds do not use the original project's application update feed.
+Built with Rust, Tauri, and React. Monteblanc is based on [Handy v0.10.3](https://github.com/cjpais/Handy/releases/tag/v0.10.3), by CJ Pais and contributors (upstream commit `bd77b22ee33231114da09aff91b37810b9d0e955`). The original [MIT license](LICENSE) and copyright notice are retained. Monteblanc does not use Handy’s application update feed.
+
+## Related tools
+
+[Vesuvio](https://github.com/MarcosAlves90/vesuvio) keeps recently copied text and images within reach on macOS.
