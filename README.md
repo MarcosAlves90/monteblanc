@@ -4,6 +4,8 @@
 
 Monteblanc is a desktop dictation app built with Rust, Tauri, and React. It turns speech into text on your computer, then optionally rewrites the transcript with a configured model. Use it to dictate a message, write a note, or prepare a Claude Code prompt without sending it automatically.
 
+![Illustrated Monteblanc demo: dictation becomes a short Claude Code draft, preserving “do not modify any files” without sending it.](assets/monteblanc-demo.gif)
+
 - **Dictation:** choose a local speech model, assign global shortcuts, and transcribe in other apps.
 - **Post-processing:** choose a provider and a prompt to clean up or restructure the finished transcript.
 - **History and files:** find previous takes, copy their text, and transcribe supported audio or video files.
