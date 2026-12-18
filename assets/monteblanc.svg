@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-labelledby="title">
+  <title id="title">Monteblanc — a snow-covered alpine summit</title>
+  <rect x="53" y="65" width="918" height="918" rx="219" fill="#081426" opacity=".2"/>
+  <rect x="53" y="53" width="918" height="918" rx="219" fill="#152D49"/>
+  <rect x="57" y="57" width="910" height="910" rx="215" fill="none" stroke="#AACEEA" stroke-opacity=".19" stroke-width="7"/>
+  <path fill="#253F60" d="M786 96a201 201 0 0 1 144 192v76L644 96h142Z" opacity=".56"/>
+  <circle cx="735" cy="305" r="74" fill="#91CAF4" opacity=".08"/>
+  <circle cx="735" cy="305" r="54" fill="#B6E4FA" opacity=".96"/>
+  <path fill="#325678" d="M165 724l159-199 63 84 101-104 62 86 131-188q7-10 15 0l151 174 68 147z"/>
+  <path fill="#77A5C6" d="M598 528l83-125q7-10 15 0l76 87-43 7-29 38-35-22-43 49z"/>
+  <path fill="#528CB2" d="M139 762l335-488q10-16 22-1l389 489H139z"/>
+  <path fill="#284C72" d="M485 266l400 496H547l-97-190 62-92z"/>
+  <path fill="#F0FDFF" d="M314 507l160-233q10-16 22-1l163 202-64-18-48 69-43-40-53 70-42-32-31 27z"/>
+  <path fill="#A2D6EE" d="M485 266l174 209-64-18-48 69-43-40 8-6z"/>
+  <path fill="#5E9AB9" d="M249 762l107-152 45 26 49-64 97 190z" opacity=".65"/>
+  <path d="M179 796h666" stroke="#739ABC" stroke-width="4" opacity=".34" stroke-linecap="round"/>
+  <path d="M317 824h390" stroke="#C9E8F8" stroke-width="4" opacity=".24" stroke-linecap="round"/>
+</svg>
