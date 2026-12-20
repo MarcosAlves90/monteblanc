@@ -111,8 +111,9 @@ const POST_PROCESS_TIMEOUT: Duration = Duration::from_secs(60);
 /// Bumped per recording session, so a late paste from an earlier session
 /// doesn't reset the tray or hide the overlay of a newer one.
 static RECORDING_SESSION: AtomicU64 = AtomicU64::new(0);
-#[cfg(target_os = "macos")]
-static RECORDING_TARGET: std::sync::Mutex<Option<(u64, Option<i32>)>> = std::sync::Mutex::new(None);
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+static RECORDING_TARGET: std::sync::Mutex<Option<(u64, Option<utils::DictationTarget>)>> =
+    std::sync::Mutex::new(None);
 
 /// Drop guard that finishes the transcription pipeline, including immediate
 /// model unloading on early exits.
@@ -590,9 +591,9 @@ impl ShortcutAction for TranscribeAction {
 
         let binding_id = binding_id.to_string();
         let _session = RECORDING_SESSION.fetch_add(1, Ordering::SeqCst) + 1;
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
         if let Ok(mut target) = RECORDING_TARGET.lock() {
-            *target = Some((_session, crate::macos_delivery::frontmost_pid()));
+            *target = Some((_session, utils::capture_dictation_target()));
         }
         let tray_started = Instant::now();
         set_tray_state(app, TrayIconState::Recording);
@@ -747,12 +748,12 @@ impl ShortcutAction for TranscribeAction {
         // Bind this result to the recording that stopped, not a later recording
         // that may start while ASR/post-processing is still running.
         let session = RECORDING_SESSION.load(Ordering::SeqCst);
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
         let paste_target = RECORDING_TARGET.lock().ok().and_then(|guard| {
             guard
                 .as_ref()
                 .filter(|(generation, _)| *generation == session)
-                .and_then(|(_, pid)| *pid)
+                .and_then(|(_, target)| *target)
         });
 
         debug!("TranscribeAction::stop called for binding: {}", binding_id);
@@ -958,7 +959,7 @@ impl ShortcutAction for TranscribeAction {
                                         // UI while this paste ran.
                                         let owns_ui =
                                             || RECORDING_SESSION.load(Ordering::SeqCst) == session;
-                                        #[cfg(target_os = "macos")]
+                                        #[cfg(any(target_os = "macos", target_os = "windows"))]
                                         let result = {
                                             let rm = Arc::clone(&rm_for_paste);
                                             utils::paste_dictation(
@@ -969,11 +970,11 @@ impl ShortcutAction for TranscribeAction {
                                                     && !rm.was_cancelled_since(cancel_generation),
                                             )
                                         };
-                                        #[cfg(not(target_os = "macos"))]
+                                        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
                                         let result = utils::paste(final_text, ah_clone.clone());
                                         let (outcome, notice) =
                                             match result {
-                                                #[cfg(target_os = "macos")]
+                                                #[cfg(any(target_os = "macos", target_os = "windows"))]
                                                 Ok(utils::PasteOutcome::Cancelled) => {
                                                     if owns_ui() {
                                                         utils::hide_recording_overlay(&ah_clone);
@@ -981,15 +982,15 @@ impl ShortcutAction for TranscribeAction {
                                                     }
                                                     return;
                                                 }
-                                                #[cfg(target_os = "macos")]
+                                                #[cfg(any(target_os = "macos", target_os = "windows"))]
                                                 Ok(utils::PasteOutcome::Requested) => {
-                                                    debug!("macOS paste requested; delivery is not acknowledged by the OS");
+                                                    debug!("Paste requested; delivery is not acknowledged by the OS");
                                                     let notice = post_process_failed.then(|| {
                                                         Notice::new(NoticeCode::PostProcessFailed, NoticeSource::Dictation)
                                                     });
                                                     (TranscriptionOutcome::PasteRequested, notice)
                                                 }
-                                                #[cfg(target_os = "macos")]
+                                                #[cfg(any(target_os = "macos", target_os = "windows"))]
                                                 Ok(utils::PasteOutcome::Copied | utils::PasteOutcome::Superseded) => {
                                                     let detail = if matches!(result, Ok(utils::PasteOutcome::Copied)) {
                                                         "The text was copied. Paste it manually in the intended app."
@@ -1020,6 +1021,13 @@ impl ShortcutAction for TranscribeAction {
                                                     });
                                                     (TranscriptionOutcome::Typed, notice)
                                                 }
+                                                #[cfg(target_os = "windows")]
+                                                Ok(utils::PasteOutcome::TargetChanged) => (
+                                                    TranscriptionOutcome::Failed,
+                                                    Some(Notice::new(
+                                                        NoticeCode::PasteFailed, NoticeSource::Dictation,
+                                                    ).with_detail("The original window changed. The text is available in History.".to_string())),
+                                                ),
                                                 Ok(utils::PasteOutcome::Blocked) => (
                                                     TranscriptionOutcome::Failed,
                                                     Some(Notice::new(

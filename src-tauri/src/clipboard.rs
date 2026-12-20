@@ -878,20 +878,35 @@ fn should_send_auto_submit(auto_submit: bool, paste_method: PasteMethod) -> bool
     auto_submit && paste_method != PasteMethod::None
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) type DictationTarget = i32;
+#[cfg(target_os = "windows")]
+pub(crate) type DictationTarget = crate::windows_delivery::Target;
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub(crate) fn capture_dictation_target() -> Option<DictationTarget> {
+    #[cfg(target_os = "macos")]
+    return crate::macos_delivery::frontmost_pid();
+    #[cfg(target_os = "windows")]
+    return crate::windows_delivery::foreground();
+}
+
 /// What [`paste`] did with the text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PasteOutcome {
     Pasted,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     Requested,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     Copied,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     Superseded,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     Cancelled,
-    /// The focused window takes no input from Handy, so nothing arrived.
+    /// The focused window takes no input from Monteblanc.
     Blocked,
+    #[cfg(target_os = "windows")]
+    TargetChanged,
 }
 
 /// Whether `paste_method` works by sending keystrokes to the focused window.
@@ -911,26 +926,22 @@ pub fn paste(text: String, app_handle: AppHandle) -> Result<PasteOutcome, String
     let _paste = PASTE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     let settings = get_settings(&app_handle);
 
-    // Windows drops the keystrokes Handy sends to an elevated window and may
-    // not say so, so ask before pasting instead of trusting the result. The
-    // paste still runs as usual; only what Handy reports changes.
-    let blocked =
-        sends_keys(settings.paste_method) && crate::utils::foreground_window_is_elevated();
-    let result = paste_as_configured(text, app_handle, settings);
-    if !blocked {
-        return result.map(|()| PasteOutcome::Pasted);
+    // Windows can drop input sent to an elevated destination. Do not send
+    // keystrokes or try another mechanism when that boundary is detected.
+    if sends_keys(settings.paste_method) && crate::utils::foreground_window_is_elevated() {
+        if settings.clipboard_handling == ClipboardHandling::CopyToClipboard {
+            write_text_to_clipboard(&app_handle, &text)?;
+        }
+        return Ok(PasteOutcome::Blocked);
     }
-    if let Err(e) = result {
-        log::warn!("Paste into an elevated window failed: {e}");
-    }
-    Ok(PasteOutcome::Blocked)
+    paste_as_configured(text, app_handle, settings).map(|()| PasteOutcome::Pasted)
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(crate) fn paste_dictation(
     text: String,
     app_handle: AppHandle,
-    target: Option<i32>,
+    target: Option<DictationTarget>,
     is_current: impl Fn() -> bool + Send + 'static,
 ) -> Result<PasteOutcome, String> {
     let settings = get_settings(&app_handle);
@@ -946,6 +957,12 @@ pub(crate) fn paste_dictation(
         )
         || settings.auto_submit
     {
+        #[cfg(target_os = "windows")]
+        if sends_keys(settings.paste_method)
+            && (target.is_none() || target != capture_dictation_target())
+        {
+            return Ok(PasteOutcome::TargetChanged);
+        }
         return paste(text, app_handle);
     }
 
@@ -955,8 +972,12 @@ pub(crate) fn paste_dictation(
     } else {
         text
     };
-    use crate::macos_delivery::Outcome;
-    crate::macos_delivery::deliver(
+    use crate::delivery_policy::Outcome;
+    #[cfg(target_os = "macos")]
+    use crate::macos_delivery as platform;
+    #[cfg(target_os = "windows")]
+    use crate::windows_delivery as platform;
+    platform::deliver(
         &app_handle,
         text,
         target,

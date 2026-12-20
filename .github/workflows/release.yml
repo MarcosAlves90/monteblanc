@@ -1,0 +1,103 @@
+name: Release Monteblanc
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate-tag:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify release commit and application version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main
+          git rev-parse --verify "refs/tags/$TAG^{commit}" | grep -Fx "$(git rev-parse HEAD)"
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import tomllib
+
+          tag = os.environ["TAG"]
+          if not re.fullmatch(r"v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)", tag):
+              raise SystemExit("Release tag must have the form vMAJOR.MINOR.PATCH")
+          for path in ("package.json", "src-tauri/tauri.conf.json", "src-tauri/Cargo.toml"):
+              with open(path, "rb") as file:
+                  if path.endswith(".toml"):
+                      version = tomllib.load(file)["package"]["version"]
+                  else:
+                      version = json.load(file)["version"]
+              if tag != f"v{version}":
+                  raise SystemExit(f"{path} version does not match {tag}")
+          PY
+
+  verify:
+    needs: validate-tag
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: monteblanc-macos-arm64
+          path: release-files
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: monteblanc-windows-x64
+          path: release-files
+      - name: Verify installers and calculate checksums
+        working-directory: release-files
+        run: |
+          set -euo pipefail
+          test -s Monteblanc-macOS-arm64.dmg
+          test -s Monteblanc-Windows-x64-setup.exe
+          sha256sum Monteblanc-macOS-arm64.dmg Monteblanc-Windows-x64-setup.exe > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+      - name: Stage, verify and publish one release
+        working-directory: release-files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" --verify-tag --draft --title "Monteblanc $TAG" \
+            --notes "Apple Silicon (DMG, ad-hoc signed, not notarized) and Windows x64 (NSIS, not Authenticode-signed). SHA-256 checksums are included." \
+            --generate-notes \
+            Monteblanc-macOS-arm64.dmg Monteblanc-Windows-x64-setup.exe SHA256SUMS.txt
+          gh release view "$TAG" --json isDraft,assets > "$RUNNER_TEMP/monteblanc-release.json"
+          python3 - "$RUNNER_TEMP/monteblanc-release.json" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          release = json.loads(Path(sys.argv[1]).read_text())
+          assets = {asset["name"]: asset["size"] for asset in release["assets"]}
+          expected = {name: Path(name).stat().st_size for name in (
+              "Monteblanc-macOS-arm64.dmg", "Monteblanc-Windows-x64-setup.exe", "SHA256SUMS.txt"
+          )}
+          if not release["isDraft"] or assets != expected:
+              raise SystemExit("The draft release does not contain the expected assets")
+          PY
+          gh release edit "$TAG" --draft=false
+          gh release view "$TAG" --json isDraft,url --jq 'if .isDraft then error("Release is still a draft") else .url end'

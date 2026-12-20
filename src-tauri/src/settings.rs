@@ -193,7 +193,7 @@ pub enum ClipboardHandling {
 
 impl Default for ClipboardHandling {
     fn default() -> Self {
-        if cfg!(target_os = "macos") {
+        if cfg!(any(target_os = "macos", target_os = "windows")) {
             Self::CopyToClipboard
         } else {
             Self::DontModify
@@ -248,9 +248,9 @@ pub enum KeyboardImplementation {
 
 impl Default for KeyboardImplementation {
     fn default() -> Self {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
         return KeyboardImplementation::Tauri;
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
         return KeyboardImplementation::HandyKeys;
     }
 }

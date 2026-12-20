@@ -7,7 +7,7 @@ Run these commands from an existing Monteblanc checkout. No app installation or 
 Install stable [Rust](https://rustup.rs/), [Bun](https://bun.sh/), [CMake](https://cmake.org/), and the platform's [Tauri 2 prerequisites](https://tauri.app/start/prerequisites/).
 
 - **macOS:** Xcode Command Line Tools (`xcode-select --install`) and CMake on `PATH`. Builds in this checkout have been verified on Apple Silicon.
-- **Windows:** Microsoft C++ Build Tools and the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home). Open a new terminal after installing the SDK so `VULKAN_SDK` is available.
+- **Windows x64:** Microsoft C++ Build Tools with MSVC and a Windows SDK, the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home), and Git. Open a fresh x64 Developer PowerShell so the build tools and `VULKAN_SDK` are available. The package includes native CPU backends and the Vulkan backend; recognition does not require a Vulkan-capable GPU.
 - **Linux:** compiler toolchain, ALSA and libevdev development libraries, Vulkan tooling, GTK 3, WebKitGTK 4.1, and GTK Layer Shell. Example for Debian/Ubuntu:
 
   ```sh
@@ -40,7 +40,30 @@ The package is `Monteblanc.app`, normally under `src-tauri/target/debug/bundle/m
 
 Monteblanc's identity is `io.monteblanc.desktop`. If macOS denies input after a rebuild, first verify the exact bundle you opened and review its own permissions in System Settings. A stale grant for an older ad-hoc signature can appear enabled. Do not reset unrelated apps' permissions or disable security protections.
 
-Windows and Linux inherited platform build targets; they have not been verified by the macOS build. For a quick compile without installer generation, use `bun run tauri build --no-bundle`. On Windows, a shorter checkout or `CARGO_TARGET_DIR` can help if native tools report a path-length error. See [Linux Wayland troubleshooting](docs/troubleshooting/ubuntu-26-04-gnome-wayland/README.md) for inherited desktop behavior.
+For a local Windows x64 installer, run in x64 Developer PowerShell:
+
+```powershell
+bun install --frozen-lockfile
+$env:CMAKE_POLICY_VERSION_MINIMUM = '3.5'
+bun run tauri build --target x86_64-pc-windows-msvc --bundles nsis -- --locked
+```
+
+The installer is under `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`. Keep the installed tree intact: the executable and its speech worker use adjacent DLLs and resources. A short checkout path or `CARGO_TARGET_DIR` helps with Windows path limits. For native runtime staging, use the Windows CI job as the reference. Linux is not in the desktop release matrix; see [Linux Wayland troubleshooting](docs/troubleshooting/ubuntu-26-04-gnome-wayland/README.md) for inherited behavior.
+
+To exercise the packaged Windows speech worker without a microphone, run the
+[Windows file-transcription harness](docs/windows-file-transcription-qa.md).
+
+## Desktop release
+
+Both installers come from the same source tree and version. The native build jobs package macOS Apple Silicon and Windows x64, then upload the validated installers. Check the candidate on the target devices using the [native QA matrix](MONTEBLANC.md#manual-qa) before tagging. The `vMAJOR.MINOR.PATCH` tag must match the application version and point to a commit on `main`. Release automation only publishes after both packages pass; it includes a SHA-256 manifest for both downloads.
+
+To compare a download with the release manifest:
+
+```sh
+shasum -a 256 -c SHA256SUMS.txt
+```
+
+On Windows, `Get-FileHash -Algorithm SHA256 .\Monteblanc-Windows-x64-setup.exe` displays the hash to compare with the matching line. A matching hash checks the download against the release, not publisher identity. The macOS package is ad hoc signed rather than notarized, and Windows packages have no Authenticode signature. There is no automatic updater.
 
 ## Validation
 
@@ -64,9 +87,9 @@ Some Rust audio/worker tests are intentionally ignored by the regular suite. The
 
 ## Edit settings outside the app
 
-Monteblanc creates a private, versioned `config.json` alongside its app data.
-On macOS it lives at
-`~/Library/Application Support/io.monteblanc.desktop/config.json`.
+Monteblanc creates a private, versioned `config.json` alongside its app data:
+- macOS: `~/Library/Application Support/io.monteblanc.desktop/config.json`
+- Windows: `%APPDATA%\io.monteblanc.desktop\config.json` (`Data\config.json` if using portable mode).
 Close Monteblanc, edit the file, then reopen it. The outer object must contain
 `"schema_version": 1` and a `"settings"` object. You can edit the generated file
 in place or supply only the keys to change. Reopening imports the changes into
