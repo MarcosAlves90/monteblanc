@@ -75,6 +75,11 @@ jobs:
             export PATH="$PWD/src-tauri/transcribe-libs:$PATH"
           fi
           cargo test --locked --manifest-path src-tauri/Cargo.toml --target "$TARGET" --lib
+          if [[ "$RUNNER_OS" == 'Windows' ]]; then
+            cargo test --locked --manifest-path src-tauri/Cargo.toml --target "$TARGET" --lib \
+              windows_delivery::tests::committed_clipboard_sequence_tracks_the_finalized_unicode_write \
+              -- --ignored --exact --nocapture
+          fi
       - name: Verify DMG and bundled executable
         if: runner.os == 'macOS'
         shell: bash

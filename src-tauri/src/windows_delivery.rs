@@ -8,7 +8,8 @@ use std::time::Duration;
 use tauri::{AppHandle, Manager};
 use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND};
 use windows::Win32::System::DataExchange::{
-    CloseClipboard, EmptyClipboard, GetClipboardSequenceNumber, OpenClipboard, SetClipboardData,
+    CloseClipboard, EmptyClipboard, GetClipboardOwner, GetClipboardSequenceNumber, OpenClipboard,
+    SetClipboardData,
 };
 use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
 use windows::Win32::System::Ole::CF_UNICODETEXT;
@@ -63,12 +64,22 @@ pub(crate) fn foreground() -> Option<Target> {
     }
 }
 
-struct OpenBoard;
+struct OpenBoard(bool);
+impl OpenBoard {
+    fn close(mut self) -> windows::core::Result<()> {
+        // SAFETY: this guard still owns the open clipboard on this thread.
+        unsafe { CloseClipboard()? };
+        self.0 = false;
+        Ok(())
+    }
+}
 impl Drop for OpenBoard {
     fn drop(&mut self) {
         // SAFETY: this guard is created only after successfully opening the
         // clipboard and stays on the same thread.
-        let _ = unsafe { CloseClipboard() };
+        if self.0 {
+            let _ = unsafe { CloseClipboard() };
+        }
     }
 }
 
@@ -86,6 +97,15 @@ impl Drop for OwnedBuffer {
 fn sequence() -> u32 {
     // SAFETY: no pointers passed. Zero means the clipboard sequence is unknown.
     unsafe { GetClipboardSequenceNumber() }
+}
+
+/// Observe a stable generation belonging to the window that published
+/// the text. Compare two reads around the native ownership check.
+fn owned_sequence(owner: HWND) -> Option<u32> {
+    let first = sequence();
+    // SAFETY: this is a read-only query, and HWND is compared, not dereferenced.
+    let actual_owner = unsafe { GetClipboardOwner() }.ok()?;
+    (first != 0 && owner == actual_owner && sequence() == first).then_some(first)
 }
 
 /// Commit only if the expected clipboard generation still holds under the
@@ -113,7 +133,7 @@ fn publish(
         let _ = GlobalUnlock(buffer.0);
 
         OpenClipboard(Some(owner)).map_err(|e| format!("Could not open clipboard: {e}"))?;
-        let _board = OpenBoard;
+        let board = OpenBoard(true);
         if !is_current() {
             return Ok(Err(Outcome::Cancelled));
         }
@@ -124,7 +144,21 @@ fn publish(
         SetClipboardData(CF_UNICODETEXT.0.into(), Some(HANDLE(buffer.0 .0)))
             .map_err(|e| format!("Could not publish clipboard text: {e}"))?;
         buffer.0 = HGLOBAL::default();
-        Ok(Ok(sequence()))
+        // Windows can synthesize text formats while closing the clipboard.
+        // A generation sampled while it was open can describe our own
+        // unfinalized write and falsely look superseded once we send Ctrl+V.
+        #[cfg(test)]
+        let generation_before_close = sequence();
+        board
+            .close()
+            .map_err(|e| format!("Could not close clipboard: {e}"))?;
+        let finalized_generation = owned_sequence(owner);
+        #[cfg(test)]
+        eprintln!(
+            "Unicode clipboard generation changed on close: {}",
+            finalized_generation.is_some_and(|generation| generation != generation_before_close)
+        );
+        Ok(finalized_generation.ok_or(Outcome::Superseded))
     }
 }
 
@@ -196,16 +230,19 @@ pub(crate) fn deliver(
             if !is_current() {
                 return Ok(Outcome::Cancelled);
             }
-            let owner = app_clone
-                .get_webview_window("main")
-                .ok_or("Monteblanc window is unavailable")?
-                .hwnd()
-                .map_err(|e| format!("Could not get clipboard owner: {e}"))?;
-            let expected = match publish(HWND(owner.0), initial, &text, &is_current)? {
+            let owner = HWND(
+                app_clone
+                    .get_webview_window("main")
+                    .ok_or("Monteblanc window is unavailable")?
+                    .hwnd()
+                    .map_err(|e| format!("Could not get clipboard owner: {e}"))?
+                    .0,
+            );
+            let expected = match publish(owner, initial, &text, &is_current)? {
                 Ok(generation) => generation,
                 Err(outcome) => return Ok(outcome),
             };
-            let current = expected != 0 && sequence() == expected;
+            let current = owned_sequence(owner) == Some(expected);
             let front = foreground();
             let modifiers_released = modifiers_up();
             let integrity_allows = target.is_some_and(|target| {
@@ -241,7 +278,7 @@ pub(crate) fn deliver(
                     if !is_current() {
                         return Ok(Outcome::Cancelled);
                     }
-                    if sequence() != expected {
+                    if owned_sequence(owner) != Some(expected) {
                         log::debug!("Windows paste skipped: clipboard changed before sending");
                         return Ok(Outcome::Superseded);
                     }
@@ -271,6 +308,90 @@ pub(crate) fn deliver(
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Exercises the real clipboard transaction, not just its pure policy.
+    /// Do not run this on a desktop where the clipboard belongs to a user.
+    #[test]
+    #[ignore = "writes synthetic clipboard data; run only on disposable GitHub-hosted Windows"]
+    fn committed_clipboard_sequence_tracks_the_finalized_unicode_write() {
+        use std::ffi::OsStr;
+        use windows::core::w;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, WINDOW_EX_STYLE, WINDOW_STYLE,
+        };
+
+        assert_eq!(
+            std::env::var_os("GITHUB_ACTIONS").as_deref(),
+            Some(OsStr::new("true"))
+        );
+        assert_eq!(
+            std::env::var_os("RUNNER_ENVIRONMENT").as_deref(),
+            Some(OsStr::new("github-hosted"))
+        );
+
+        struct FixtureWindow(HWND);
+        impl FixtureWindow {
+            fn new() -> Self {
+                // SAFETY: a private, initially invisible built-in static window.
+                Self(
+                    unsafe {
+                        CreateWindowExW(
+                            WINDOW_EX_STYLE(0),
+                            w!("STATIC"),
+                            w!("Monteblanc clipboard CI fixture"),
+                            WINDOW_STYLE(0),
+                            0,
+                            0,
+                            0,
+                            0,
+                            None,
+                            None,
+                            None,
+                            None,
+                        )
+                    }
+                    .expect("create clipboard fixture window"),
+                )
+            }
+        }
+        impl Drop for FixtureWindow {
+            fn drop(&mut self) {
+                // SAFETY: created on this test thread and not shared.
+                let _ = unsafe { DestroyWindow(self.0) };
+            }
+        }
+
+        let first = FixtureWindow::new();
+        let second = FixtureWindow::new();
+        // Initialize the clipboard counter even on a new hosted desktop.
+        unsafe {
+            OpenClipboard(Some(first.0)).expect("open fixture clipboard");
+            let board = OpenBoard(true);
+            EmptyClipboard().expect("clear fixture clipboard");
+            board.close().expect("close fixture clipboard");
+        }
+        let original = sequence();
+        let Some(generation) = publish(first.0, original, "ação 🏔️", &|| true)
+            .expect("write Unicode fixture")
+            .ok()
+        else {
+            panic!("our stable Unicode copy was rejected");
+        };
+        assert_eq!(Some(generation), owned_sequence(first.0));
+        assert_eq!(generation, sequence());
+        assert!(matches!(
+            publish(second.0, original, "stale write", &|| true).expect("check stale fixture"),
+            Err(Outcome::Superseded)
+        ));
+        assert_eq!(Some(generation), owned_sequence(first.0));
+
+        let replacement = publish(second.0, generation, "new fixture", &|| true)
+            .expect("write new fixture")
+            .ok();
+        assert!(replacement.is_some());
+        assert_eq!(replacement, owned_sequence(second.0));
+        assert_eq!(None, owned_sequence(first.0));
+    }
+
     #[test]
     fn same_process_other_window_or_control_is_not_the_original_target() {
         let origin = Target {
