@@ -60,7 +60,7 @@ To compare a download with the release manifest:
 shasum -a 256 -c SHA256SUMS.txt
 ```
 
-On Windows, `Get-FileHash -Algorithm SHA256 .\Monteblanc_VERSION_x64-setup.exe` displays the hash to compare with the matching line. A matching hash checks the download against the release, not publisher identity. The macOS package is ad hoc signed rather than notarized, and Windows packages have no Authenticode signature. There is no automatic updater.
+On Windows, `Get-FileHash -Algorithm SHA256 .\Monteblanc-Windows-x64-setup.exe` displays the hash to compare with the matching line. A matching hash checks the download against the release, not publisher identity. The macOS package is ad hoc signed rather than notarized, and Windows packages have no Authenticode signature. There is no automatic updater.
 
 ## Validation
 
