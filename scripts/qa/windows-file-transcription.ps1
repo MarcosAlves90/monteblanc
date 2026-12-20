@@ -62,12 +62,34 @@ $modelFile = Confirm-FileHash $Model $ModelSha256
 $extension = [IO.Path]::GetExtension($modelFile).ToLowerInvariant()
 if ($extension -notin '.bin', '.gguf') { throw 'Model must be a supported .bin or .gguf.' }
 
-$work = Join-Path ([IO.Path]::GetTempPath()) ('monteblanc-file-qa-' + [guid]::NewGuid().ToString('N'))
+function Remove-ScratchDirectory([string]$Root, [string]$Path) {
+    $item = Get-Item -LiteralPath $Path -Force
+    if (-not $item.PSIsContainer -or
+        -not [string]::Equals($item.Parent.FullName, $Root, [StringComparison]::OrdinalIgnoreCase) -or
+        $item.Name -cnotmatch '^monteblanc-file-qa-[a-f0-9]{32}$') {
+        throw 'Refusing to delete an unexpected scratch directory.'
+    }
+    $pending = [System.Collections.Generic.Stack[System.IO.FileSystemInfo]]::new()
+    $pending.Push($item)
+    while ($pending.Count) {
+        $entry = $pending.Pop()
+        if (($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+            throw 'Refusing to delete a scratch tree that contains a reparse point.'
+        }
+        if ($entry.PSIsContainer) {
+            Get-ChildItem -LiteralPath $entry.FullName -Force | ForEach-Object { $pending.Push($_) }
+        }
+    }
+    Remove-Item -LiteralPath $item.FullName -Recurse -Force -ErrorAction Stop
+}
+
+$tempRoot = (Get-Item -LiteralPath ([IO.Path]::GetTempPath())).FullName.TrimEnd('\')
+$work = Join-Path $tempRoot ('monteblanc-file-qa-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null
 try {
     $app = Join-Path $work 'app'
     # NSIS requires /D to be last and its path to be unquoted even with spaces.
-    $installerProcess = Start-Process -FilePath $setup -ArgumentList "/S /PORTABLE /NS /D=$app" -PassThru
+    $installerProcess = Start-Process -FilePath $setup -ArgumentList "/S /PORTABLE /NS /D=$app" -WindowStyle Hidden -PassThru
     Wait-ForCandidate $installerProcess 120000 'Portable setup'
     $exe = Join-Path $app 'monteblanc.exe'
     $marker = Join-Path $app 'portable'
@@ -118,7 +140,7 @@ try {
     $stdout = Join-Path $work 'asr.jsonl'
     $stderr = Join-Path $work 'asr.stderr'
     $candidate = Start-Process -FilePath $exe -WorkingDirectory $app -ArgumentList $arguments `
-        -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
+        -RedirectStandardOutput $stdout -RedirectStandardError $stderr -WindowStyle Hidden -PassThru
     Wait-ForCandidate $candidate 180000 'Packaged file transcription'
     $line = Get-Content -LiteralPath $stdout -Encoding UTF8 | Where-Object {
         $_.TrimStart().StartsWith('{')
@@ -147,5 +169,5 @@ try {
     [pscustomobject]$report | ConvertTo-Json -Depth 4
 }
 finally {
-    Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction Stop
+    Remove-ScratchDirectory $tempRoot $work
 }
