@@ -50,6 +50,9 @@ bun run tauri build --target x86_64-pc-windows-msvc --bundles nsis -- --locked
 
 The installer is under `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`. Keep the installed tree intact: the executable and its speech worker use adjacent DLLs and resources. A short checkout path or `CARGO_TARGET_DIR` helps with Windows path limits. For native runtime staging, use the Windows CI job as the reference. Linux is not in the desktop release matrix; see [Linux Wayland troubleshooting](docs/troubleshooting/ubuntu-26-04-gnome-wayland/README.md) for inherited behavior.
 
+To exercise the packaged Windows speech worker without a microphone, run the
+[Windows file-transcription harness](docs/windows-file-transcription-qa.md).
+
 ## Desktop release
 
 Both installers come from the same source tree and version. The native build jobs package macOS Apple Silicon and Windows x64, then upload the validated installers. Check the candidate on the target devices using the [native QA matrix](MONTEBLANC.md#manual-qa) before tagging. The `vMAJOR.MINOR.PATCH` tag must match the application version and point to a commit on `main`. Release automation only publishes after both packages pass; it includes a SHA-256 manifest for both downloads.
