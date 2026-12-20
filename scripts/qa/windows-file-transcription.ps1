@@ -49,12 +49,18 @@ function Normalize-Words([string]$Text) {
 }
 
 function Wait-ForCandidate($Process, [int]$TimeoutMs, [string]$Label) {
+    # Windows PowerShell 5.1 can discard ExitCode for redirected processes
+    # unless the native process handle is acquired while the process runs.
+    $null = $Process.Handle
     if (-not $Process.WaitForExit($TimeoutMs)) {
         # Only clean up the process tree started by this harness.
         & "$env:SystemRoot\System32\taskkill.exe" /T /F /PID $Process.Id 2>$null | Out-Null
         throw "$Label exceeded its timeout."
     }
-    if ($Process.ExitCode -ne 0) { throw "$Label failed with exit code $($Process.ExitCode)." }
+    $Process.Refresh()
+    $exitCode = $Process.ExitCode
+    if ($null -eq $exitCode) { throw "$Label did not report a process exit code." }
+    if ($exitCode -ne 0) { throw "$Label failed with exit code $exitCode." }
 }
 
 $setup = Confirm-FileHash $Installer $InstallerSha256
@@ -76,7 +82,7 @@ function Remove-ScratchDirectory([string]$Root, [string]$Path) {
         if (($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
             throw 'Refusing to delete a scratch tree that contains a reparse point.'
         }
-        if ($entry.PSIsContainer) {
+        if ($entry -is [IO.DirectoryInfo]) {
             Get-ChildItem -LiteralPath $entry.FullName -Force | ForEach-Object { $pending.Push($_) }
         }
     }
