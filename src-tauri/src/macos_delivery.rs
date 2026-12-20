@@ -1,6 +1,6 @@
 //! Targeted paste delivery. This uses normal macOS event-posting authorization;
 //! insufficient authorization leaves the completed text available for manual paste.
-use crate::delivery_policy::{plan, Delivery};
+use crate::delivery_policy::{plan, Delivery, Outcome};
 use crate::settings::PasteMethod;
 use objc2_app_kit::{NSPasteboard, NSPasteboardTypeString, NSWorkspace};
 use objc2_foundation::{NSDictionary, NSString};
@@ -101,13 +101,6 @@ impl Drop for OwnedEvent {
         // SAFETY: CGEventCreateKeyboardEvent returns a retained CF object.
         unsafe { CFRelease(self.0) };
     }
-}
-
-pub(crate) enum Outcome {
-    Requested,
-    Copied,
-    Superseded,
-    Cancelled,
 }
 
 pub(crate) fn deliver(

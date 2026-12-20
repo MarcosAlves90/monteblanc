@@ -143,6 +143,30 @@ pub fn foreground_window_is_elevated() -> bool {
     }
 }
 
+/// The guarded delivery uses the captured PID and fails closed on an unknown
+/// integrity level. It never asks Windows to elevate either process.
+#[cfg(target_os = "windows")]
+pub(crate) fn windows_target_allows_input(pid: u32) -> bool {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{
+        GetCurrentProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+
+    // SAFETY: the pseudo-handle needs no close; the destination handle is
+    // opened only for a query and always closed after it.
+    unsafe {
+        let Ok(ours) = process_integrity_level(GetCurrentProcess()) else {
+            return false;
+        };
+        let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+            return false;
+        };
+        let theirs = process_integrity_level(process);
+        let _ = CloseHandle(process);
+        theirs.is_ok_and(|level| level <= ours)
+    }
+}
+
 #[cfg(target_os = "windows")]
 fn foreground_integrity() -> ForegroundIntegrity {
     use windows::Win32::Foundation::{CloseHandle, E_ACCESSDENIED};

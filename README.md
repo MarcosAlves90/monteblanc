@@ -2,7 +2,7 @@
 
 <img src="assets/monteblanc.svg" width="112" height="112" alt="Monteblanc snow-covered mountain icon">
 
-Monteblanc turns speech into text on your Mac. Dictate locally, optionally rewrite the transcript with a model you configure, and review the result before sending it.
+Monteblanc turns speech into text on macOS and Windows. Dictate locally, optionally rewrite the transcript with a model you configure, and review the result before sending it.
 
 ![Illustrated Monteblanc demo: dictation becomes a short Claude Code draft, preserving “do not modify any files” without sending it.](assets/monteblanc-demo.gif)
 
@@ -12,32 +12,36 @@ Monteblanc turns speech into text on your Mac. Dictate locally, optionally rewri
 
 ## Install
 
-Download the [Apple Silicon preview and SHA-256 checksum](https://github.com/MarcosAlves90/monteblanc/releases), or [build from source](BUILD.md). Open `Monteblanc.app`, allow microphone access, then download or select a local speech model.
+Download the installer and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/MarcosAlves90/monteblanc/releases), or [build from source](BUILD.md).
 
-The preview is ad hoc signed, not Apple-notarized. There is no installer for other platforms.
+| Platform | Package | Requirements |
+| --- | --- | --- |
+| macOS | Apple Silicon `.dmg` | Open `Monteblanc.app` and allow microphone access when prompted. |
+| Windows | x64 `-setup.exe` | Windows 10/11 with Microsoft Edge WebView2; setup can fetch it if missing. No administrator account is needed for a standard per-user install. |
+
+After installation, download or select a local speech model. macOS packages are ad hoc signed, not Apple-notarized. Windows packages are not Authenticode-signed. See the [release and verification notes](BUILD.md#desktop-release).
 
 ## Use
 
-| Action | Control |
-| --- | --- |
-| Start dictation | **Option + Shift + F8** |
-| Start dictation with rewriting | **Option + Shift + F9**, once post-processing is enabled |
-| Cancel | **Escape** |
-| Change shortcuts or models | Open Settings |
-| Recover text that was not pasted | Press **Command + V** if it is still on the clipboard, or copy it from History |
+| Action | macOS | Windows |
+| --- | --- | --- |
+| Start dictation | **Option + Shift + F8** | **Ctrl + Space** |
+| Dictate with rewriting enabled | **Option + Shift + F9** | **Ctrl + Shift + Space** |
+| Cancel | **Escape** | **Escape** |
+| Recover text that was not pasted | **Command + V**, or copy from History | **Ctrl + V**, or copy from History |
 
-Leave the intended field focused while processing, including the same window, tab, or terminal pane. Monteblanc can check which **application** is active, not which field inside it. The default workflow does not press Enter. Automatic insertion into a live terminal remains unverified; see the [macOS delivery and test notes](MONTEBLANC.md).
+Change shortcuts and models in Settings. Keep the intended field focused until processing finishes. Monteblanc checks the foreground app on macOS and the native foreground window and control on Windows; it cannot see every tab, terminal pane, or web field. The default workflow never presses Enter. See the [delivery notes](MONTEBLANC.md).
 
 ## Privacy
 
 - **Speech recognition is local.** Downloading a model uses the network.
 - **Rewriting is optional.** It sends **text**, not audio, to your configured provider. A local gateway may still call a remote model.
-- **History and recordings stay on the Mac.** In copy mode, other apps, including clipboard managers, can read the resulting text from the system clipboard. Monteblanc does not import another app’s settings or history.
+- **History and recordings stay on your device.** In copy mode, other apps, including clipboard managers, can read the resulting text from the system clipboard. Monteblanc does not import another app’s settings or history.
 
 ## Troubleshooting
 
-- **Nothing happens when you press a shortcut:** check for a conflict with another dictation app or macOS media keys.
-- **The transcript did not paste:** use **Command + V** or History. On macOS 27.3 and later, grant access only to the intended destination in **Privacy & Security → System & App Protection Override**; see the [delivery notes](MONTEBLANC.md).
+- **Nothing happens when you press a shortcut:** check for a conflict with another app, an input method, or media keys.
+- **The transcript did not paste:** use the clipboard or History. On Windows, Monteblanc does not inject into elevated apps; paste manually instead. On macOS, review the destination’s [input permissions](MONTEBLANC.md#macos).
 - **An external settings edit did not apply:** close and reopen the app; check the [versioned configuration format](BUILD.md#edit-settings-outside-the-app).
 
 ## Development

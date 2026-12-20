@@ -9,7 +9,7 @@ mod chinese_script;
 pub mod cli;
 mod clipboard;
 mod commands;
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
 mod delivery_policy;
 mod editable_config;
 pub mod engine_supervisor;
@@ -39,6 +39,8 @@ mod tray;
 mod tray_i18n;
 mod utils;
 pub mod webkit_renderer;
+#[cfg(target_os = "windows")]
+mod windows_delivery;
 
 pub use cli::CliArgs;
 #[cfg(debug_assertions)]

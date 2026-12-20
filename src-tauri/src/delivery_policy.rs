@@ -1,4 +1,4 @@
-//! Pure policy for a completed macOS dictation. Never publish stale work or
+//! Pure policy for a completed dictation. Never publish stale work or
 //! manufacture a keyboard event when the destination cannot be established.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Delivery {
@@ -7,10 +7,18 @@ pub(crate) enum Delivery {
     Paste,
 }
 
-pub(crate) fn plan(
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub(crate) enum Outcome {
+    Requested,
+    Copied,
+    Superseded,
+    Cancelled,
+}
+
+pub(crate) fn plan<T: Eq>(
     active: bool,
-    origin: Option<i32>,
-    front: Option<i32>,
+    origin: Option<T>,
+    front: Option<T>,
     may_post: bool,
     clipboard_current: bool,
     text: &str,
