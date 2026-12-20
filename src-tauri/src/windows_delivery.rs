@@ -207,11 +207,32 @@ pub(crate) fn deliver(
             };
             let current = expected != 0 && sequence() == expected;
             let front = foreground();
-            let may_post = modifiers_up()
-                && target.is_some_and(|target| {
-                    crate::utils::windows_target_allows_input(target.process)
-                });
-            match plan(is_current(), target, front, may_post, current, &text) {
+            let modifiers_released = modifiers_up();
+            let integrity_allows = target.is_some_and(|target| {
+                crate::utils::windows_target_allows_input(target.process)
+            });
+            let decision = plan(
+                is_current(),
+                target,
+                front,
+                modifiers_released && integrity_allows,
+                current,
+                &text,
+            );
+            if decision == Delivery::CopyOnly {
+                // Categorical diagnostics only: never log clipboard data or
+                // window titles, handles, or process identities.
+                log::debug!(
+                    "Windows paste skipped: original_target_known={}, foreground_known={}, target_matches={}, modifiers_released={}, integrity_allows={}, clipboard_current={}",
+                    target.is_some(),
+                    front.is_some(),
+                    target.is_some() && target == front,
+                    modifiers_released,
+                    integrity_allows,
+                    current,
+                );
+            }
+            match decision {
                 Delivery::Cancel => Ok(Outcome::Cancelled),
                 Delivery::CopyOnly if !current => Ok(Outcome::Superseded),
                 Delivery::CopyOnly => Ok(Outcome::Copied),
@@ -221,9 +242,11 @@ pub(crate) fn deliver(
                         return Ok(Outcome::Cancelled);
                     }
                     if sequence() != expected {
+                        log::debug!("Windows paste skipped: clipboard changed before sending");
                         return Ok(Outcome::Superseded);
                     }
                     if foreground() != target || !modifiers_up() {
+                        log::debug!("Windows paste skipped: focus or modifiers changed before sending");
                         return Ok(Outcome::Copied);
                     }
                     // SAFETY: Windows consumes this valid keyboard event batch
